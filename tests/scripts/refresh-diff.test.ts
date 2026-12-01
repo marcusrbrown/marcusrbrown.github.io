@@ -869,8 +869,23 @@ describe('refresh-diff script', () => {
       // the #369 timestamp delta, no preview changes.
       writeFileSync(join(repoDir, PROJECTS_SNAPSHOT_PATH), stringify(pr369Current))
 
-      const result = withHermeticProcessEnv(() => runDetection(repoDir))
+      const result = withHermeticProcessEnv(() => runDetection(repoDir, new Date('2026-09-16T12:00:00Z')))
       expect(result.changed).toBe(false)
+      expect(result.warnings).toEqual([])
+    })
+
+    it('the historical timestamp delta becomes meaningful when its dates cross a status bucket', () => {
+      initRepo()
+      writeAndCommit(
+        BLOG_SNAPSHOT_PATH,
+        stringify({posts: [], generatedAt: 'A', generator: 'blog-refresh'}),
+        'seed blog',
+      )
+      writeAndCommit(PROJECTS_SNAPSHOT_PATH, stringify(pr369Previous), 'seed projects')
+      writeFileSync(join(repoDir, PROJECTS_SNAPSHOT_PATH), stringify(pr369Current))
+
+      const result = withHermeticProcessEnv(() => runDetection(repoDir, new Date('2026-12-01T12:00:00Z')))
+      expect(result.changed).toBe(true)
       expect(result.warnings).toEqual([])
     })
 
@@ -947,13 +962,25 @@ describe('refresh-diff script', () => {
 
     it('CLI: writes changed=false to GITHUB_OUTPUT for the #369 case, changed=true after a real edit', () => {
       initRepo()
+      // The CLI intentionally uses the real clock. Keep both fixture dates well
+      // inside Active instead of letting the September dates age across buckets.
+      const now = Date.now()
+      const day = 24 * 60 * 60 * 1000
+      const previous = {
+        ...pr369Previous,
+        projects: [{...pr369Project, lastUpdated: new Date(now - 30 * day).toISOString()}],
+      }
+      const current = {
+        ...pr369Current,
+        projects: [{...pr369Project, lastUpdated: new Date(now - 15 * day).toISOString()}],
+      }
       writeAndCommit(
         BLOG_SNAPSHOT_PATH,
         stringify({posts: [], generatedAt: 'A', generator: 'blog-refresh'}),
         'seed blog',
       )
-      writeAndCommit(PROJECTS_SNAPSHOT_PATH, stringify(pr369Previous), 'seed projects')
-      writeFileSync(join(repoDir, PROJECTS_SNAPSHOT_PATH), stringify(pr369Current))
+      writeAndCommit(PROJECTS_SNAPSHOT_PATH, stringify(previous), 'seed projects')
+      writeFileSync(join(repoDir, PROJECTS_SNAPSHOT_PATH), stringify(current))
 
       const outputPath = join(repoDir, 'github-output.txt')
       writeFileSync(outputPath, '')
@@ -972,8 +999,8 @@ describe('refresh-diff script', () => {
       expect(readFileSync(outputPath, 'utf8')).toContain('changed=false')
 
       const changed = {
-        ...pr369Current,
-        projects: [{...pr369Current.projects[0], topics: ['brand-new-topic']}],
+        ...current,
+        projects: [{...current.projects[0], topics: ['brand-new-topic']}],
       }
       writeFileSync(join(repoDir, PROJECTS_SNAPSHOT_PATH), stringify(changed))
       writeFileSync(outputPath, '')
