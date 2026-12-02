@@ -48,6 +48,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       # Path gating applies only to pull requests. On any other event
       # (workflow_dispatch has no diff to classify) the gate step below
@@ -108,6 +110,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       # OR-union of the three suite categories: this step exists only to support
       # "Build project" below, which is itself gated on the same OR-union.
@@ -150,6 +154,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       # Gated on this job's own suite category: nothing later in this job needs
       # node_modules or a browser binary when e2e is not selected to run.
@@ -195,6 +201,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       # Gated on this job's own suite category: nothing later in this job needs
       # node_modules or a browser binary when visual is not selected to run.
@@ -239,6 +247,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       # Gated on this job's own suite category: nothing later in this job needs
       # node_modules or a browser binary when accessibility is not selected to run.
@@ -285,6 +295,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Setup project
         uses: ./.github/actions/setup
