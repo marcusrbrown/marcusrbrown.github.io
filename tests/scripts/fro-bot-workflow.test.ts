@@ -1,0 +1,102 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {runInNewContext} from 'node:vm'
+import {describe, expect, it} from 'vitest'
+import {parse as parseYaml} from 'yaml'
+
+interface DispatchInput {
+  default?: string
+  options?: string[]
+}
+
+interface Workflow {
+  on: {workflow_dispatch: {inputs: Record<string, DispatchInput>}}
+  env: Record<string, string>
+  jobs: Record<
+    string,
+    {
+      if?: string
+      steps: {name?: string; uses?: string; env?: Record<string, string>; with?: Record<string, string>}[]
+    }
+  >
+}
+
+const workflow = parseYaml(readFileSync(join(process.cwd(), '.github/workflows/fro-bot.yaml'), 'utf8')) as Workflow
+
+const SCHEDULE_PROMPT = 'schedule-prompt'
+
+// Evaluates the `${{ }}` subset these routes use: ==, &&, ||, !, parentheses, string literals and
+// dotted lookups. `!cancelled()` is true for a run that has not been cancelled.
+const evaluate = (source: string, context: Record<string, unknown>): unknown => {
+  const expression = source
+    .replaceAll(/^\s*\$\{\{|\}\}\s*$/g, '')
+    .replaceAll('!cancelled()', 'true')
+    .trim()
+  if (!/^[\w\s.'&|!=()-]+$/.test(expression)) throw new Error(`unsupported expression: ${expression}`)
+  return runInNewContext(`(${expression})`, context)
+}
+
+const scheduled = workflow.jobs['fro-bot-scheduled']
+const agentStep = scheduled?.steps.find(step => step.uses?.startsWith('fro-bot/agent@'))
+
+const route = (eventName: string, dispatched: Record<string, string> = {}) => {
+  const defaults = Object.fromEntries(
+    Object.entries(workflow.on.workflow_dispatch.inputs).map(([name, input]) => [name, input.default ?? '']),
+  )
+  const context = {
+    github: {event_name: eventName},
+    inputs: eventName === 'workflow_dispatch' ? {...defaults, ...dispatched} : {},
+    env: {...workflow.env, SCHEDULE_PROMPT},
+  }
+  const runs = evaluate(scheduled?.if ?? 'false', context)
+  return {
+    runs: Boolean(runs),
+    prompt: evaluate(agentStep?.env?.PROMPT ?? '', context),
+    outputMode: evaluate(agentStep?.with?.['output-mode'] ?? '', context),
+  }
+}
+
+describe('fro-bot workflow dispatch routing', () => {
+  // A prompt-only dispatch sends only `prompt`; every other input takes its workflow default.
+  it('runs a prompt-only dispatch to a branch and PR with the supplied prompt', () => {
+    expect(route('workflow_dispatch', {prompt: 'do the thing'})).toEqual({
+      runs: true,
+      prompt: 'do the thing',
+      outputMode: 'branch-pr',
+    })
+  })
+
+  it.each([
+    ['schedule', undefined, SCHEDULE_PROMPT],
+    ['workflow_dispatch', {}, SCHEDULE_PROMPT],
+    ['workflow_dispatch', {mode: 'auto'}, SCHEDULE_PROMPT],
+    ['workflow_dispatch', {mode: 'autoheal'}, SCHEDULE_PROMPT],
+    // Explicit autoheal keeps its fixed pass; the supplied prompt is ignored.
+    ['workflow_dispatch', {mode: 'autoheal', prompt: 'do the thing'}, SCHEDULE_PROMPT],
+  ])('runs the daily pass to a branch and PR for %s %j', (eventName, dispatched, prompt) => {
+    expect(route(eventName, dispatched)).toEqual({runs: true, prompt, outputMode: 'branch-pr'})
+  })
+
+  it.each([
+    ['review', {mode: 'review', prompt: 'review this'}],
+    ['live-audit', {mode: 'live-audit', prompt: 'do the thing'}],
+  ])('leaves the explicit %s route to its own job', (_name, dispatched) => {
+    expect(route('workflow_dispatch', dispatched).runs).toBe(false)
+  })
+
+  it.each(['issue_comment', 'pull_request', 'issues'])('does not run for %s', eventName => {
+    expect(route(eventName).runs).toBe(false)
+  })
+
+  it('defaults mode to auto and lists every route', () => {
+    const mode = workflow.on.workflow_dispatch.inputs.mode
+    expect(mode?.default).toBe('auto')
+    expect(mode?.options).toEqual(['auto', 'review', 'autoheal', 'live-audit'])
+  })
+
+  it('keeps the interactive job on the explicit review route only', () => {
+    const condition = workflow.jobs['fro-bot']?.if ?? ''
+    expect(condition).toContain("(github.event_name == 'workflow_dispatch' && inputs.mode == 'review')")
+    expect(condition).not.toMatch(/inputs\.mode == '(auto|autoheal|live-audit)'/)
+  })
+})

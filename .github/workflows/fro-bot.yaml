@@ -19,13 +19,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Operation mode
+        description: >-
+          Operation mode. auto (default) runs a supplied prompt to a branch and PR, or the
+          autoheal pass without one. An explicit mode keeps its own route: autoheal ignores the prompt.
         type: choice
         options:
+          - auto
           - review
           - autoheal
           - live-audit
-        default: autoheal
+        default: auto
       live-audit-slot:
         description: Approved live-audit replay slot (UTC)
         type: choice
@@ -34,7 +37,7 @@ on:
         default: '30 3 * * *'
         required: true
       prompt:
-        description: Custom prompt for review mode
+        description: Custom prompt (required for review; run to a branch and PR in auto)
         required: false
         default: ''
 
@@ -436,7 +439,7 @@ jobs:
       !cancelled() &&
       (
         github.event_name == 'schedule' ||
-        (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal')
+        (github.event_name == 'workflow_dispatch' && (inputs.mode == 'auto' || inputs.mode == 'autoheal'))
       )
     steps:
       - name: Detect Sunday UTC for category 10 cadence
@@ -472,7 +475,8 @@ jobs:
           IS_SUNDAY_UTC: ${{ env.IS_SUNDAY_UTC || 'false' }}
           PROMPT: >-
             ${{
-              (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal' && env.SCHEDULE_PROMPT)
+              (github.event_name == 'workflow_dispatch' && inputs.mode == 'auto' && inputs.prompt)
+              || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'auto' || inputs.mode == 'autoheal') && env.SCHEDULE_PROMPT)
               || (github.event_name == 'schedule' && env.SCHEDULE_PROMPT)
               || ''
             }}
@@ -494,7 +498,7 @@ jobs:
           output-mode: >-
             ${{
               (github.event_name == 'schedule'
-                || (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal'))
+                || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'auto' || inputs.mode == 'autoheal')))
               && 'branch-pr'
               || 'working-dir'
             }}
