@@ -487,7 +487,8 @@ jobs:
           isolate-agent: 'true'
           trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
           trace-headers: 'Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}'
-          model: ${{ vars.FRO_BOT_MODEL }}
+          # Scheduled and auto/autoheal dispatch runs are implementation-only.
+          model: ${{ vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           prompt: ${{ env.PROMPT }}
           timeout: 0
@@ -740,7 +741,18 @@ jobs:
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           github-token: ${{ secrets.FRO_BOT_PAT }}
           trusted-head-sha: ${{ steps.prehead.outputs.ref }}
-          model: ${{ vars.FRO_BOT_MODEL }}
+          # Keep the default inside each tier and exclude review and triage from implementation.
+          model: >-
+            ${{
+              ((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'review')) &&
+                (vars.FRO_BOT_MODEL_REVIEW || vars.FRO_BOT_MODEL))
+              || (github.event_name == 'issues' &&
+                (vars.FRO_BOT_MODEL_TRIAGE || vars.FRO_BOT_MODEL))
+              || (github.event_name != 'pull_request' && github.event_name != 'issues' &&
+                (github.event_name != 'workflow_dispatch' || inputs.mode != 'review') &&
+                (vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL))
+              || ''
+            }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           prompt: ${{ env.PROMPT }}
           timeout: 0
@@ -1003,7 +1015,8 @@ jobs:
         with:
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           github-token: ${{ github.token }}
-          model: ${{ vars.FRO_BOT_MODEL }}
+          # This job generates audit evidence regardless of which event requested it.
+          model: ${{ vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           prompt: ${{ steps.load-prompt.outputs.prompt }}
           response-mode: none
