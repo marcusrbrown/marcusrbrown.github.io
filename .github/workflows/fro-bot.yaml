@@ -618,8 +618,7 @@ jobs:
               (github.event.pull_request.user.login || '') == 'mrbro-bot[bot]' &&
               needs.pull_request_scope.outputs.generated-only == 'true'
             )
-          ) &&
-          (github.event.pull_request.user.login || '') != 'fro-bot'
+          )
         ) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'review') ||
         (

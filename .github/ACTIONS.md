@@ -61,6 +61,10 @@ Runs on pushes and pull requests to `main`, manual dispatch, and Mondays at 06:0
 - **Baselines**: Each device restores `performance-baseline.json` from its main-branch cache prefix. Only non-PR runs on `main` may save a baseline. Download caches described below are separate from this regression evidence.
 - **Performance Summary**: Aggregates device artifacts and reports the audit result. Passing absolute bundle budgets does not establish that the relative regression gate passed; inspect the failing device step before diagnosing a shared PR failure.
 
+### Fro Bot PR Reviews (`.github/workflows/fro-bot.yaml`)
+
+The `Fro Bot` job reviews eligible same-repository PRs opened by the `fro-bot` user through the normal `pull_request` trigger, without a review request. The agent submits its findings as a `COMMENT` review on its own PRs because GitHub does not let an author approve or request changes on their own PR. Other reviewer requirements still apply.
+
 ### Fro Bot Live Audit Lane (`.github/workflows/fro-bot.yaml`)
 
 The existing `Fro Bot` job remains the generic required check. Its dedicated live-audit lane is report-only and runs as `live-audit-preflight` → `live-audit-discovery` / finalizer → `live-audit-reporter`:

@@ -25,15 +25,18 @@ const workflow = parseYaml(readFileSync(join(process.cwd(), '.github/workflows/f
 
 const SCHEDULE_PROMPT = 'schedule-prompt'
 
-// Evaluates the `${{ }}` subset these routes use: ==, &&, ||, !, parentheses, string literals and
-// dotted lookups. `!cancelled()` is true for a run that has not been cancelled.
+// Evaluates the `${{ }}` subset these routes use. `!cancelled()` is true for a
+// run that has not been cancelled.
 const evaluate = (source: string, context: Record<string, unknown>): unknown => {
   const expression = source
     .replaceAll(/^\s*\$\{\{|\}\}\s*$/g, '')
     .replaceAll('!cancelled()', 'true')
     .trim()
-  if (!/^[\w\s.'&|!=()-]+$/.test(expression)) throw new Error(`unsupported expression: ${expression}`)
-  return runInNewContext(`(${expression})`, context)
+  if (!/^[\w\s.'",&|!=()[\]@#-]+$/.test(expression)) throw new Error(`unsupported expression: ${expression}`)
+  return runInNewContext(`(${expression})`, {
+    endsWith: (value: string, suffix: string) => value.toLowerCase().endsWith(suffix.toLowerCase()),
+    ...context,
+  })
 }
 
 const scheduled = workflow.jobs['fro-bot-scheduled']
@@ -98,5 +101,28 @@ describe('fro-bot workflow dispatch routing', () => {
     const condition = workflow.jobs['fro-bot']?.if ?? ''
     expect(condition).toContain("(github.event_name == 'workflow_dispatch' && inputs.mode == 'review')")
     expect(condition).not.toMatch(/inputs\.mode == '(auto|autoheal|live-audit)'/)
+  })
+})
+
+describe('fro-bot pull request routing', () => {
+  it.each([
+    {login: 'fro-bot', fork: false, generatedOnly: '', runs: true},
+    {login: 'fro-bot', fork: true, generatedOnly: '', runs: false},
+    {login: 'marcusrbrown', fork: false, generatedOnly: '', runs: true},
+    {login: 'mrbro-bot[bot]', fork: false, generatedOnly: 'true', runs: true},
+    {login: 'mrbro-bot[bot]', fork: false, generatedOnly: 'false', runs: false},
+    {login: 'mrbro-bot[bot]', fork: true, generatedOnly: 'true', runs: false},
+    {login: 'renovate[bot]', fork: false, generatedOnly: '', runs: false},
+  ])('runs=$runs for $login (fork=$fork, generatedOnly=$generatedOnly)', ({login, fork, generatedOnly, runs}) => {
+    const condition = workflow.jobs['fro-bot']?.if ?? 'false'
+    const context = {
+      github: {
+        event_name: 'pull_request',
+        event: {action: 'opened', pull_request: {user: {login}, head: {repo: {fork}}}},
+      },
+      needs: {pull_request_scope: {outputs: {'generated-only': generatedOnly}}},
+    }
+    // GitHub expressions allow hyphens in property names.
+    expect(Boolean(evaluate(condition.replaceAll('.generated-only', "['generated-only']"), context))).toBe(runs)
   })
 })
