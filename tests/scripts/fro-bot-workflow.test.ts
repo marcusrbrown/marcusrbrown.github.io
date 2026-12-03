@@ -126,3 +126,47 @@ describe('fro-bot pull request routing', () => {
     expect(Boolean(evaluate(condition.replaceAll('.generated-only', "['generated-only']"), context))).toBe(runs)
   })
 })
+
+describe('fro-bot model selection', () => {
+  const tiers = {
+    FRO_BOT_MODEL_REVIEW: 'review-model',
+    FRO_BOT_MODEL_TRIAGE: 'triage-model',
+    FRO_BOT_MODEL_IMPLEMENTATION: 'implementation-model',
+  }
+
+  const routes = [
+    ['fro-bot', 'pull_request', '', 'FRO_BOT_MODEL_REVIEW'],
+    ['fro-bot', 'workflow_dispatch', 'review', 'FRO_BOT_MODEL_REVIEW'],
+    ['fro-bot', 'issues', '', 'FRO_BOT_MODEL_TRIAGE'],
+    ['fro-bot', 'issue_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot', 'pull_request_review_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot', 'discussion_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot-scheduled', 'schedule', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot-scheduled', 'workflow_dispatch', 'auto', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot-scheduled', 'workflow_dispatch', 'autoheal', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['live-audit-discovery', 'schedule', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['live-audit-discovery', 'workflow_dispatch', 'live-audit', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['live-audit-discovery', 'issue_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+  ] as const
+
+  it('covers every agent step with a single GitHub Actions model expression', () => {
+    const agentJobs = Object.entries(workflow.jobs).flatMap(([job, {steps}]) =>
+      steps.filter(step => step.uses?.startsWith('fro-bot/agent@')).map(step => ({job, model: step.with?.model})),
+    )
+    expect(agentJobs.map(({job}) => job).sort()).toEqual([...new Set(routes.map(([job]) => job))].sort())
+    for (const {model} of agentJobs) {
+      expect(model).toMatch(/^\$\{\{[^{}]+\}\}$/)
+    }
+  })
+
+  it.each(routes)('%s selects one model tier for %s (%s)', (job, eventName, mode, tier) => {
+    const step = workflow.jobs[job]?.steps.find(candidate => candidate.uses?.startsWith('fro-bot/agent@'))
+    const model = step?.with?.model ?? ''
+    const selectModel = (vars: Record<string, string>) =>
+      evaluate(model, {github: {event_name: eventName}, inputs: {mode}, vars})
+
+    expect(selectModel({...tiers, FRO_BOT_MODEL: 'default-model'})).toBe(tiers[tier])
+    expect(selectModel({...tiers, [tier]: '', FRO_BOT_MODEL: 'default-model'})).toBe('default-model')
+    expect(selectModel({...tiers, [tier]: '', FRO_BOT_MODEL: ''})).toBe('')
+  })
+})
