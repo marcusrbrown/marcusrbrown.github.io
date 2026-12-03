@@ -779,19 +779,27 @@ describe('refresh-diff script', () => {
   }
 
   // ---------------------------------------------------------------------------
-  // Regression guard: the hermetic-env helper must not leak ambient GIT_*
-  // variables into anything it touches. Bite-proofed manually: commenting out
+  // Regression guard: both helpers must remove the scrubbed keys and preserve
+  // unrelated Git configuration and metadata. Commenting out
   // either scrub loop above reliably fails the corresponding test below.
   // ---------------------------------------------------------------------------
 
   describe('hermetic git environment helpers (regression guard)', () => {
     const ambientBackup = new Map<string, string | undefined>()
+    // Keep the original pre-push regressions covered even if the list changes.
+    const scrubbedKeys = new Set<string>(['GIT_DIR', 'GIT_PREFIX', 'GIT_INDEX_FILE', ...GIT_ENV_VARS_TO_SCRUB])
+    const preserved = {
+      GIT_AUTHOR_NAME: 'Refresh Diff Test',
+      GIT_CONFIG_NOSYSTEM: '1',
+    }
+    const preservedKeys = Object.keys(preserved)
 
     beforeEach(() => {
-      for (const key of GIT_ENV_VARS_TO_SCRUB) {
+      for (const key of [...scrubbedKeys, ...preservedKeys]) {
         ambientBackup.set(key, process.env[key])
-        process.env[key] = `contaminated-${key}`
       }
+      for (const key of scrubbedKeys) process.env[key] = `contaminated-${key}`
+      Object.assign(process.env, preserved)
     })
 
     afterEach(() => {
@@ -802,20 +810,33 @@ describe('refresh-diff script', () => {
       ambientBackup.clear()
     })
 
-    it('hermeticGitEnv() does not leak ambient GIT_* variables into a spawned command', () => {
-      const script = 'console.log(JSON.stringify(Object.keys(process.env).filter(k => k.startsWith("GIT_"))))'
-      const result = spawnSync(process.execPath, ['-e', script], {encoding: 'utf8', env: hermeticGitEnv()})
+    it('hermeticGitEnv() scrubs repository-local keys and preserves other Git settings in a child', () => {
+      const expectedKeys = Object.keys(process.env)
+        .filter(key => key.startsWith('GIT_') && !scrubbedKeys.has(key))
+        .sort()
+      const script = `
+        const keys = Object.keys(process.env).filter(key => key.startsWith('GIT_')).sort()
+        const settings = Object.fromEntries(process.argv.slice(1).map(key => [key, process.env[key]]))
+        console.log(JSON.stringify({keys, settings}))
+      `
+      const result = spawnSync(process.execPath, ['-e', script, ...preservedKeys], {
+        encoding: 'utf8',
+        env: hermeticGitEnv(),
+      })
 
       expect(result.status).toBe(0)
-      expect(JSON.parse(result.stdout) as string[]).toEqual([])
+      expect(JSON.parse(result.stdout)).toEqual({keys: expectedKeys, settings: preserved})
     })
 
-    it('withHermeticProcessEnv() removes ambient GIT_* variables for the callback, then restores them', () => {
-      const seenDuringCallback = withHermeticProcessEnv(() => GIT_ENV_VARS_TO_SCRUB.filter(key => key in process.env))
+    it('withHermeticProcessEnv() removes repository-local keys for the callback, then restores them', () => {
+      const seenDuringCallback = withHermeticProcessEnv(() => {
+        expect(process.env).toMatchObject(preserved)
+        return [...scrubbedKeys].filter(key => key in process.env)
+      })
       expect(seenDuringCallback).toEqual([])
 
       // Restored to the contaminated values this describe block's beforeEach set.
-      for (const key of GIT_ENV_VARS_TO_SCRUB) {
+      for (const key of scrubbedKeys) {
         expect(process.env[key]).toBe(`contaminated-${key}`)
       }
     })
