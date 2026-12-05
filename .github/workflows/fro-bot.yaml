@@ -490,6 +490,7 @@ jobs:
           # Scheduled and auto/autoheal dispatch runs are implementation-only.
           model: ${{ vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           prompt: ${{ env.PROMPT }}
           timeout: 0
           # Unset resolves to working-dir, whose preamble forbids branch/commit/
@@ -754,6 +755,7 @@ jobs:
               || ''
             }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           prompt: ${{ env.PROMPT }}
           timeout: 0
           isolate-agent: 'true'
@@ -1018,6 +1020,7 @@ jobs:
           # This job generates audit evidence regardless of which event requested it.
           model: ${{ vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           prompt: ${{ steps.load-prompt.outputs.prompt }}
           response-mode: none
           timeout: 1200000
