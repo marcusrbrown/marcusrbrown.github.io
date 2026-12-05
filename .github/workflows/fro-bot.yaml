@@ -469,7 +469,7 @@ jobs:
           install-playwright: 'true'
 
       - name: Run Fro Bot
-        uses: fro-bot/agent@f69d2efdd346531825749faea71d2462c01ef263 # v0.161.1
+        uses: fro-bot/agent@4f5f8bbcd9659c14729a12204f4a13815eae5c99 # v0.162.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
           IS_SUNDAY_UTC: ${{ env.IS_SUNDAY_UTC || 'false' }}
@@ -728,7 +728,7 @@ jobs:
           fi
 
       - name: Run Fro Bot
-        uses: fro-bot/agent@f69d2efdd346531825749faea71d2462c01ef263 # v0.161.1
+        uses: fro-bot/agent@4f5f8bbcd9659c14729a12204f4a13815eae5c99 # v0.162.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
           IS_SUNDAY_UTC: ${{ env.IS_SUNDAY_UTC || 'false' }}
@@ -1011,7 +1011,7 @@ jobs:
           PY
 
       - name: Run bounded visual discovery
-        uses: fro-bot/agent@f69d2efdd346531825749faea71d2462c01ef263 # v0.161.1
+        uses: fro-bot/agent@4f5f8bbcd9659c14729a12204f4a13815eae5c99 # v0.162.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
         with:
