@@ -19,13 +19,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Operation mode
+        description: >-
+          Operation mode. auto (default) runs a supplied prompt to a branch and PR, or the
+          autoheal pass without one. An explicit mode keeps its own route: autoheal ignores the prompt.
         type: choice
         options:
+          - auto
           - review
           - autoheal
           - live-audit
-        default: autoheal
+        default: auto
       live-audit-slot:
         description: Approved live-audit replay slot (UTC)
         type: choice
@@ -34,7 +37,7 @@ on:
         default: '30 3 * * *'
         required: true
       prompt:
-        description: Custom prompt for review mode
+        description: Custom prompt (required for review; run to a branch and PR in auto)
         required: false
         default: ''
 
@@ -436,7 +439,7 @@ jobs:
       !cancelled() &&
       (
         github.event_name == 'schedule' ||
-        (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal')
+        (github.event_name == 'workflow_dispatch' && (inputs.mode == 'auto' || inputs.mode == 'autoheal'))
       )
     steps:
       - name: Detect Sunday UTC for category 10 cadence
@@ -454,43 +457,26 @@ jobs:
           token: ${{ secrets.FRO_BOT_PAT }}
           persist-credentials: false
 
+      # Install Playwright browsers into the hosted tool cache, which the
+      # isolated agent can read, rather than ~/.cache. The runner context is
+      # not available in job-level env, so export it for the steps below.
+      - name: Share Playwright browsers with the agent
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=${RUNNER_TOOL_CACHE}/ms-playwright" >> "${GITHUB_ENV}"
+
       - name: Setup project dependencies
         uses: ./.github/actions/setup
         with:
           install-playwright: 'true'
 
-      - name: Enable authenticated git push for autoheal fixes
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal')
-        env:
-          FRO_BOT_PAT: ${{ secrets.FRO_BOT_PAT }}
-        run: |
-          set -euo pipefail
-          # Checkout uses persist-credentials: false so the PAT is never written
-          # into .git/config on the fork-PR-head comment path. This step runs
-          # ONLY for schedule and dispatched autoheal runs, which check out a
-          # repository-controlled ref (never a fork head) and actually open
-          # autoheal fix branches. Review-mode dispatch (custom prompt, no push)
-          # is excluded. Write the credential on disk (not via env or gh helper)
-          # because fro-bot/agent scrubs its child environment.
-          #
-          # This is intentionally NOT enabled for issue_comment / mention runs
-          # (issue #212): fro-bot/agent v0.93.1 classifies those as
-          # credential-withheld and FAILS CLOSED if it finds an on-disk
-          # http.*.extraheader, so writing one there would break the agent
-          # instead of enabling push. Mention-run push needs an upstream
-          # brokered-push facility; tracked in #212.
-          auth="$(printf '%s' "x-access-token:${FRO_BOT_PAT}" | base64 | tr -d '\n')"
-          echo "::add-mask::${auth}"
-          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth}"
-
       - name: Run Fro Bot
-        uses: fro-bot/agent@43023e5b9755fe307c03ede1067cc182564d30e3 # v0.113.2
+        uses: fro-bot/agent@dbff0001c64674a9801c95de2ded6bcfd8497736 # v0.170.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
           IS_SUNDAY_UTC: ${{ env.IS_SUNDAY_UTC || 'false' }}
           PROMPT: >-
             ${{
-              (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal' && env.SCHEDULE_PROMPT)
+              (github.event_name == 'workflow_dispatch' && inputs.mode == 'auto' && inputs.prompt)
+              || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'auto' || inputs.mode == 'autoheal') && env.SCHEDULE_PROMPT)
               || (github.event_name == 'schedule' && env.SCHEDULE_PROMPT)
               || ''
             }}
@@ -498,9 +484,13 @@ jobs:
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           github-token: ${{ secrets.FRO_BOT_PAT }}
           trusted-head-sha: ''
-          model: ${{ vars.FRO_BOT_MODEL }}
-          omo-providers: ${{ secrets.OMO_PROVIDERS }}
+          isolate-agent: 'true'
+          trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
+          trace-headers: 'Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}'
+          # Scheduled and auto/autoheal dispatch runs are implementation-only.
+          model: ${{ vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           prompt: ${{ env.PROMPT }}
           timeout: 0
           # Unset resolves to working-dir, whose preamble forbids branch/commit/
@@ -510,7 +500,7 @@ jobs:
           output-mode: >-
             ${{
               (github.event_name == 'schedule'
-                || (github.event_name == 'workflow_dispatch' && inputs.mode == 'autoheal'))
+                || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'auto' || inputs.mode == 'autoheal')))
               && 'branch-pr'
               || 'working-dir'
             }}
@@ -630,8 +620,7 @@ jobs:
               (github.event.pull_request.user.login || '') == 'mrbro-bot[bot]' &&
               needs.pull_request_scope.outputs.generated-only == 'true'
             )
-          ) &&
-          (github.event.pull_request.user.login || '') != 'fro-bot'
+          )
         ) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'review') ||
         (
@@ -739,7 +728,7 @@ jobs:
           fi
 
       - name: Run Fro Bot
-        uses: fro-bot/agent@43023e5b9755fe307c03ede1067cc182564d30e3 # v0.113.2
+        uses: fro-bot/agent@dbff0001c64674a9801c95de2ded6bcfd8497736 # v0.170.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
           IS_SUNDAY_UTC: ${{ env.IS_SUNDAY_UTC || 'false' }}
@@ -753,11 +742,25 @@ jobs:
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           github-token: ${{ secrets.FRO_BOT_PAT }}
           trusted-head-sha: ${{ steps.prehead.outputs.ref }}
-          model: ${{ vars.FRO_BOT_MODEL }}
-          omo-providers: ${{ secrets.OMO_PROVIDERS }}
+          # Keep the default inside each tier and exclude review and triage from implementation.
+          model: >-
+            ${{
+              ((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'review')) &&
+                (vars.FRO_BOT_MODEL_REVIEW || vars.FRO_BOT_MODEL))
+              || (github.event_name == 'issues' &&
+                (vars.FRO_BOT_MODEL_TRIAGE || vars.FRO_BOT_MODEL))
+              || (github.event_name != 'pull_request' && github.event_name != 'issues' &&
+                (github.event_name != 'workflow_dispatch' || inputs.mode != 'review') &&
+                (vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL))
+              || ''
+            }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           prompt: ${{ env.PROMPT }}
           timeout: 0
+          isolate-agent: 'true'
+          trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
+          trace-headers: 'Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}'
 
   live-audit-preflight:
     name: Live audit preflight
@@ -893,6 +896,12 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Install Playwright browsers into the hosted tool cache, which the
+      # isolated agent can read, rather than ~/.cache. The runner context is
+      # not available in job-level env, so export it for the steps below.
+      - name: Share Playwright browsers with the agent
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=${RUNNER_TOOL_CACHE}/ms-playwright" >> "${GITHUB_ENV}"
+
       - name: Setup project dependencies and Chromium
         uses: ./.github/actions/setup
         with:
@@ -1002,18 +1011,22 @@ jobs:
           PY
 
       - name: Run bounded visual discovery
-        uses: fro-bot/agent@43023e5b9755fe307c03ede1067cc182564d30e3 # v0.113.2
+        uses: fro-bot/agent@dbff0001c64674a9801c95de2ded6bcfd8497736 # v0.170.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
         with:
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           github-token: ${{ github.token }}
-          model: ${{ vars.FRO_BOT_MODEL }}
-          omo-providers: ${{ secrets.OMO_PROVIDERS }}
+          # This job generates audit evidence regardless of which event requested it.
+          model: ${{ vars.FRO_BOT_MODEL_IMPLEMENTATION || vars.FRO_BOT_MODEL }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           prompt: ${{ steps.load-prompt.outputs.prompt }}
           response-mode: none
           timeout: 1200000
+          isolate-agent: 'true'
+          trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
+          trace-headers: 'Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}'
 
       - name: Verify candidate bundle and clean worktree
         shell: bash
