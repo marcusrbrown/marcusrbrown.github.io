@@ -104,6 +104,35 @@ describe('fro-bot workflow dispatch routing', () => {
   })
 })
 
+describe('fro-bot blocking advisories', () => {
+  it('runs the same audit command as the required Validate Dependencies check', () => {
+    const ci = parseYaml(readFileSync(join(process.cwd(), '.github/workflows/ci.yaml'), 'utf8')) as {
+      jobs: Record<string, {name?: string; steps: {run?: string}[]}>
+    }
+    const validate = Object.values(ci.jobs).find(job => job.name === 'Validate Dependencies')
+    const audit = validate?.steps.find(step => step.run?.startsWith('pnpm audit'))?.run?.trim()
+
+    const prompted = [...(workflow.env.SCHEDULE_PROMPT ?? '').matchAll(/`(pnpm audit[^`]*)`/g)].map(match => match[1])
+
+    expect(audit).toBeDefined()
+    expect(prompted).toEqual([audit])
+  })
+
+  it('may push the rest of a fix only to an existing PR whose commits are all trusted', () => {
+    const prompt = (workflow.env.SCHEDULE_PROMPT ?? '').replaceAll(/\s+/g, ' ')
+
+    expect(prompt).toContain('when `fro-bot` opened it, every commit on it is by `fro-bot` or Marcus')
+    expect(prompt).toContain('PR branch you are repairing under category 1 or BLOCKING ADVISORIES')
+  })
+
+  it('never pushes a fix after an audit that could not run', () => {
+    const prompt = (workflow.env.SCHEDULE_PROMPT ?? '').replaceAll(/\s+/g, ' ')
+
+    expect(prompt).toContain('report it as unknown, never as clean, and push nothing under this section')
+    expect(prompt).toContain('If the result is unknown, do not push: report it')
+  })
+})
+
 describe('fro-bot pull request routing', () => {
   it.each([
     {login: 'fro-bot', fork: false, generatedOnly: '', runs: true},

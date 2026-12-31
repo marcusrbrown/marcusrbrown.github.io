@@ -138,8 +138,35 @@ env:
     Renovate owns routine dependency/version bumps (configured via
     marcusrbrown/renovate-config preset). Do not create dependency
     version-bump PRs. Change dependency versions only to remediate a
-    confirmed critical/high security advisory or to repair an existing
-    security-update PR.
+    confirmed critical/high security advisory, to clear BLOCKING ADVISORIES
+    (below) or to repair an existing security-update PR.
+
+    BLOCKING ADVISORIES
+    The required `Validate Dependencies` check fails on moderate advisories
+    too, so a single one blocks every merge. Before category 1, run its
+    command, `pnpm audit --audit-level moderate`, on the latest `origin/main`.
+    If it fails without listing an advisory, such as on a registry or network
+    error, the result is unknown: report it as unknown, never as clean, and
+    push nothing under this section. If it lists advisories:
+    - Clear every moderate, high and critical one in a single PR. Fixing only
+      some leaves the check red on every PR, including yours.
+    - If an open PR already fixes some of them, add the rest to it, but only
+      when `fro-bot` opened it, every commit on it is by `fro-bot` or Marcus,
+      its head branch is in this repository and is not the default branch, and
+      its whole diff changes nothing except dependency versions. Check all of
+      that on the exact head you are about to use, before you install or run
+      anything from it. If an open PR already clears them all, leave it alone
+      and report it.
+    - Change as little as possible. Raise an existing override or lockfile
+      entry before you add an override, and stay on the same major version
+      when it has a patched release.
+    - Never ignore an advisory or lower the audit level. If one has no patched
+      release, or its fix is beyond the SCOPE CAP, clear the others and report
+      that one under "Needs Human Attention": the check stays red until it is
+      fixed.
+    - Before you push, run the command again. Push only if it passes, or if it
+      completes and lists only the advisories you are reporting as left. If the
+      result is unknown, do not push: report it.
 
     TRUSTED AUTHORS
     Trusted PR authors for branch repair are Marcus and these automation bots:
@@ -349,7 +376,7 @@ env:
     - Never force-push, rewrite history, or delete branches.
     - Never push directly to the default branch. Direct pushes are allowed
       only to an existing non-default PR branch you are repairing under
-      category 1.
+      category 1 or BLOCKING ADVISORIES.
     - Never merge PRs, submit reviews/approvals, close/reopen PRs, or modify
       branch protection, EXCEPT for closing older daily report issues as
       described in the OUTPUT section. This workflow may only push fixes,
