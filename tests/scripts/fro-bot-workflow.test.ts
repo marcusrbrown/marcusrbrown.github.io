@@ -118,13 +118,18 @@ describe('fro-bot blocking advisories', () => {
     expect(prompted).toEqual([audit])
   })
 
-  it('may push the rest of a fix to an existing fro-bot PR', () => {
+  it('may push the rest of a fix only to an existing PR whose commits are all trusted', () => {
     const prompt = (workflow.env.SCHEDULE_PROMPT ?? '').replaceAll(/\s+/g, ' ')
 
-    expect(prompt).toContain(
-      'If an open PR already fixes some of them, add the rest to it, but only when `fro-bot` opened it',
-    )
+    expect(prompt).toContain('when `fro-bot` opened it, every commit on it is by `fro-bot` or Marcus')
     expect(prompt).toContain('PR branch you are repairing under category 1 or BLOCKING ADVISORIES')
+  })
+
+  it('never pushes a fix after an audit that could not run', () => {
+    const prompt = (workflow.env.SCHEDULE_PROMPT ?? '').replaceAll(/\s+/g, ' ')
+
+    expect(prompt).toContain('report it as unknown, never as clean, and push nothing under this section')
+    expect(prompt).toContain('If the result is unknown, do not push: report it')
   })
 })
 
