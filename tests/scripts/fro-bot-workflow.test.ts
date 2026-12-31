@@ -25,15 +25,18 @@ const workflow = parseYaml(readFileSync(join(process.cwd(), '.github/workflows/f
 
 const SCHEDULE_PROMPT = 'schedule-prompt'
 
-// Evaluates the `${{ }}` subset these routes use: ==, &&, ||, !, parentheses, string literals and
-// dotted lookups. `!cancelled()` is true for a run that has not been cancelled.
+// Evaluates the `${{ }}` subset these routes use. `!cancelled()` is true for a
+// run that has not been cancelled.
 const evaluate = (source: string, context: Record<string, unknown>): unknown => {
   const expression = source
     .replaceAll(/^\s*\$\{\{|\}\}\s*$/g, '')
     .replaceAll('!cancelled()', 'true')
     .trim()
-  if (!/^[\w\s.'&|!=()-]+$/.test(expression)) throw new Error(`unsupported expression: ${expression}`)
-  return runInNewContext(`(${expression})`, context)
+  if (!/^[\w\s.'",&|!=()[\]@#-]+$/.test(expression)) throw new Error(`unsupported expression: ${expression}`)
+  return runInNewContext(`(${expression})`, {
+    endsWith: (value: string, suffix: string) => value.toLowerCase().endsWith(suffix.toLowerCase()),
+    ...context,
+  })
 }
 
 const scheduled = workflow.jobs['fro-bot-scheduled']
@@ -98,5 +101,72 @@ describe('fro-bot workflow dispatch routing', () => {
     const condition = workflow.jobs['fro-bot']?.if ?? ''
     expect(condition).toContain("(github.event_name == 'workflow_dispatch' && inputs.mode == 'review')")
     expect(condition).not.toMatch(/inputs\.mode == '(auto|autoheal|live-audit)'/)
+  })
+})
+
+describe('fro-bot pull request routing', () => {
+  it.each([
+    {login: 'fro-bot', fork: false, generatedOnly: '', runs: true},
+    {login: 'fro-bot', fork: true, generatedOnly: '', runs: false},
+    {login: 'marcusrbrown', fork: false, generatedOnly: '', runs: true},
+    {login: 'mrbro-bot[bot]', fork: false, generatedOnly: 'true', runs: true},
+    {login: 'mrbro-bot[bot]', fork: false, generatedOnly: 'false', runs: false},
+    {login: 'mrbro-bot[bot]', fork: true, generatedOnly: 'true', runs: false},
+    {login: 'renovate[bot]', fork: false, generatedOnly: '', runs: false},
+  ])('runs=$runs for $login (fork=$fork, generatedOnly=$generatedOnly)', ({login, fork, generatedOnly, runs}) => {
+    const condition = workflow.jobs['fro-bot']?.if ?? 'false'
+    const context = {
+      github: {
+        event_name: 'pull_request',
+        event: {action: 'opened', pull_request: {user: {login}, head: {repo: {fork}}}},
+      },
+      needs: {pull_request_scope: {outputs: {'generated-only': generatedOnly}}},
+    }
+    // GitHub expressions allow hyphens in property names.
+    expect(Boolean(evaluate(condition.replaceAll('.generated-only', "['generated-only']"), context))).toBe(runs)
+  })
+})
+
+describe('fro-bot model selection', () => {
+  const tiers = {
+    FRO_BOT_MODEL_REVIEW: 'review-model',
+    FRO_BOT_MODEL_TRIAGE: 'triage-model',
+    FRO_BOT_MODEL_IMPLEMENTATION: 'implementation-model',
+  }
+
+  const routes = [
+    ['fro-bot', 'pull_request', '', 'FRO_BOT_MODEL_REVIEW'],
+    ['fro-bot', 'workflow_dispatch', 'review', 'FRO_BOT_MODEL_REVIEW'],
+    ['fro-bot', 'issues', '', 'FRO_BOT_MODEL_TRIAGE'],
+    ['fro-bot', 'issue_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot', 'pull_request_review_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot', 'discussion_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot-scheduled', 'schedule', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot-scheduled', 'workflow_dispatch', 'auto', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['fro-bot-scheduled', 'workflow_dispatch', 'autoheal', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['live-audit-discovery', 'schedule', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['live-audit-discovery', 'workflow_dispatch', 'live-audit', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+    ['live-audit-discovery', 'issue_comment', '', 'FRO_BOT_MODEL_IMPLEMENTATION'],
+  ] as const
+
+  it('covers every agent step with a single GitHub Actions model expression', () => {
+    const agentJobs = Object.entries(workflow.jobs).flatMap(([job, {steps}]) =>
+      steps.filter(step => step.uses?.startsWith('fro-bot/agent@')).map(step => ({job, model: step.with?.model})),
+    )
+    expect(agentJobs.map(({job}) => job).sort()).toEqual([...new Set(routes.map(([job]) => job))].sort())
+    for (const {model} of agentJobs) {
+      expect(model).toMatch(/^\$\{\{[^{}]+\}\}$/)
+    }
+  })
+
+  it.each(routes)('%s selects one model tier for %s (%s)', (job, eventName, mode, tier) => {
+    const step = workflow.jobs[job]?.steps.find(candidate => candidate.uses?.startsWith('fro-bot/agent@'))
+    const model = step?.with?.model ?? ''
+    const selectModel = (vars: Record<string, string>) =>
+      evaluate(model, {github: {event_name: eventName}, inputs: {mode}, vars})
+
+    expect(selectModel({...tiers, FRO_BOT_MODEL: 'default-model'})).toBe(tiers[tier])
+    expect(selectModel({...tiers, [tier]: '', FRO_BOT_MODEL: 'default-model'})).toBe('default-model')
+    expect(selectModel({...tiers, [tier]: '', FRO_BOT_MODEL: ''})).toBe('')
   })
 })
