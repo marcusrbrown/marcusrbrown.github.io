@@ -112,8 +112,19 @@ describe('fro-bot blocking advisories', () => {
     const validate = Object.values(ci.jobs).find(job => job.name === 'Validate Dependencies')
     const audit = validate?.steps.find(step => step.run?.startsWith('pnpm audit'))?.run?.trim()
 
+    const prompted = [...(workflow.env.SCHEDULE_PROMPT ?? '').matchAll(/`(pnpm audit[^`]*)`/g)].map(match => match[1])
+
     expect(audit).toBeDefined()
-    expect(workflow.env.SCHEDULE_PROMPT).toContain(`\`${audit}\``)
+    expect(prompted).toEqual([audit])
+  })
+
+  it('may push the rest of a fix to an existing fro-bot PR', () => {
+    const prompt = (workflow.env.SCHEDULE_PROMPT ?? '').replaceAll(/\s+/g, ' ')
+
+    expect(prompt).toContain(
+      'If an open PR already fixes some of them, add the rest to it, but only when `fro-bot` opened it',
+    )
+    expect(prompt).toContain('PR branch you are repairing under category 1 or BLOCKING ADVISORIES')
   })
 })
 
