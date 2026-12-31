@@ -138,8 +138,26 @@ env:
     Renovate owns routine dependency/version bumps (configured via
     marcusrbrown/renovate-config preset). Do not create dependency
     version-bump PRs. Change dependency versions only to remediate a
-    confirmed critical/high security advisory or to repair an existing
-    security-update PR.
+    confirmed critical/high security advisory, to clear BLOCKING ADVISORIES
+    (below) or to repair an existing security-update PR.
+
+    BLOCKING ADVISORIES
+    The required `Validate Dependencies` check runs
+    `pnpm audit --audit-level moderate`, so a moderate advisory blocks every
+    merge. Before category 1, run that command on the latest `origin/main`.
+    If it reports advisories:
+    - Clear every moderate, high and critical one in a single PR. Fixing only
+      some leaves the check red on every PR, including yours.
+    - If an open `fro-bot` PR already fixes some of them, add the rest to it.
+      If another open PR already clears them all, leave it alone and report it.
+    - Change as little as possible. Raise an existing override or lockfile
+      entry before you add an override, and stay on the same major version
+      when it has a patched release.
+    - Never ignore an advisory or lower the audit level. If one has no patched
+      release, clear the others and report under "Needs Human Attention" that
+      the check stays red.
+    - The same command must pass before you open the PR, unless an advisory
+      has no patched release.
 
     TRUSTED AUTHORS
     Trusted PR authors for branch repair are Marcus and these automation bots:

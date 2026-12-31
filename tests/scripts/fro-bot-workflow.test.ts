@@ -104,6 +104,19 @@ describe('fro-bot workflow dispatch routing', () => {
   })
 })
 
+describe('fro-bot blocking advisories', () => {
+  it('runs the same audit command as the required Validate Dependencies check', () => {
+    const ci = parseYaml(readFileSync(join(process.cwd(), '.github/workflows/ci.yaml'), 'utf8')) as {
+      jobs: Record<string, {name?: string; steps: {run?: string}[]}>
+    }
+    const validate = Object.values(ci.jobs).find(job => job.name === 'Validate Dependencies')
+    const audit = validate?.steps.find(step => step.run?.startsWith('pnpm audit'))?.run?.trim()
+
+    expect(audit).toBeDefined()
+    expect(workflow.env.SCHEDULE_PROMPT).toContain(`\`${audit}\``)
+  })
+})
+
 describe('fro-bot pull request routing', () => {
   it.each([
     {login: 'fro-bot', fork: false, generatedOnly: '', runs: true},
