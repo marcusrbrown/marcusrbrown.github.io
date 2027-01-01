@@ -20,7 +20,7 @@
 | `UseProjectFilter.ts` | Client-side filtering/sorting for project grids |
 | `UseProjects.ts` | Snapshot-backed projects hook — synchronous, no loading/error states |
 | `UseScrollAnimation.ts` | Intersection Observer triggers, respects `prefers-reduced-motion` |
-| `UseSyntaxHighlighting.ts` | Shiki-based highlighting (externalized from bundle) |
+| `UseSyntaxHighlighting.ts` | Syncs the app theme with the highlighting utility; GitHub Pages builds render escaped plain code without initializing Shiki |
 | `UseTheme.ts` | **Primary hook** — wraps `ThemeContext`, 20-property `UseThemeReturn` interface |
 | `UseThemeContext.ts` | Raw `ThemeContext` accessor used by `UseTheme.ts`; feature consumers use `useTheme()` |
 
