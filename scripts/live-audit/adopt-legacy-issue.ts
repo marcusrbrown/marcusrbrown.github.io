@@ -87,7 +87,7 @@ export type AdoptLegacyIssueResultFile = AdoptLegacyIssuePreflightFailureResult 
 const nodeFileSystem: AdoptLegacyIssueCliFileSystem = {
   appendFile,
   lstat,
-  readFile,
+  readFile: async (path, encoding) => (encoding === undefined ? readFile(path) : readFile(path, encoding)),
   rename,
   unlink,
   writeFile,
