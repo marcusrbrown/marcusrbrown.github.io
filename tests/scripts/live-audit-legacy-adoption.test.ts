@@ -139,7 +139,7 @@ const persistedAdoptionCompletedAt = (body: string): string | undefined => {
 const cliFs: AdoptLegacyIssueCliFileSystem = {
   appendFile,
   lstat,
-  readFile,
+  readFile: async (path, encoding) => (encoding === undefined ? readFile(path) : readFile(path, encoding)),
   rename,
   unlink,
   writeFile,

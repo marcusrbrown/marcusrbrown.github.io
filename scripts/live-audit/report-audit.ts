@@ -77,7 +77,7 @@ export interface ReportAuditResultFile {
 const nodeFileSystem: ReportAuditCliFileSystem = {
   appendFile,
   lstat,
-  readFile,
+  readFile: async (path, encoding) => (encoding === undefined ? readFile(path) : readFile(path, encoding)),
   realpath,
   rename,
   unlink,

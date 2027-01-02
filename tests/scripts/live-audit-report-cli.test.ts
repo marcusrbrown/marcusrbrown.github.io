@@ -37,7 +37,7 @@ const png = Buffer.from(
 const fs: ReportAuditCliFileSystem = {
   appendFile,
   lstat,
-  readFile,
+  readFile: async (path, encoding) => (encoding === undefined ? readFile(path) : readFile(path, encoding)),
   realpath,
   rename,
   unlink,
